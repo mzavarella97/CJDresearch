@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bayesian Test Combination Calculator</title>
+  <style>
+    body{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial;max-width:900px;margin:24px auto;padding:16px;color:#0b1724}
+    h1{font-size:1.6rem;margin-bottom:0.25rem}
+    .card{border-radius:10px;padding:12px;border:1px solid #e2e8f0;background:#fbfdff;margin-bottom:12px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+    label{display:block;font-size:0.9rem;margin-bottom:6px}
+    select,input{width:100%;padding:8px;border-radius:6px;border:1px solid #cbd5e1}
+    button{padding:8px 12px;border-radius:8px;border:0;background:#0ea5a4;color:white;font-weight:600;cursor:pointer}
+    pre{background:#f1f5f9;padding:12px;border-radius:8px;white-space:pre-wrap}
+    .muted{color:#475569;font-size:0.9rem}
+  </style>
+</head>
+<body>
+<h1>Bayesian Diagnostic Calculator</h1>
+<p class="muted">This tool updates diagnostic probability using Bayes’ theorem. Each block below explains the rationale and cites the relevant literature.</p>
+
+<div class="card">
+  <h2>1. General parameters</h2>
+  <p class="muted"><strong>Explanation:</strong> This step sets the initial prior probability (pre-test probability). Here it defaults to 1% prevalence, consistent with early differential-diagnosis settings. All subsequent likelihoods will update this value using Bayes’ theorem.</p>
+  <div>
+    <label>Initial prevalence</label>
+    <input id="prior" type="number" value="0.01" step="any" min="0" max="1">
+  </div>
+</div>
+
+<div class="card">
+  <h2>2. Previously performed tests (parallel likelihood integration)</h2>
+  <p class="muted"><strong>Explanation:</strong> If multiple tests were performed before RT-QuIC, their likelihoods are combined in parallel. Each test contributes an independent likelihood (probability of the observed result under disease vs non-disease). Likelihoods are multiplied together and applied to the prior to obtain an updated posterior before RT‑QuIC is considered.<br><br>
+  <strong>References:</strong><br>
+  • t‑tau accuracy: DOI 10.1007/s00415-019-09537-0<br>
+  • MRI accuracy: JAMA Network Open 2021;4(2):e2146319<br>
+  • 14‑3‑3 accuracy: JAMA Network Open 2021;4(2):e2146319</p>
+
+  <div class="grid">
+    <div>
+      <label>t-tau performed?</label>
+      <select id="tau_used">
+        <option value="no">No</option>
+        <option value="yes">Yes</option>
+      </select>
+    </div>
+    <div>
+      <label>t-tau result</label>
+      <select id="tau_result">
+        <option value="posit">Positive</option>
+        <option value="negat">Negative</option>
+      </select>
+    </div>
+
+    <div>
+      <label>MRI performed?</label>
+      <select id="mri_used">
+        <option value="no">No</option>
+        <option value="yes">Yes</option>
+      </select>
+    </div>
+    <div>
+      <label>MRI result</label>
+      <select id="mri_result_pre">
+        <option value="posit">Positive</option>
+        <option value="negat">Negative</option>
+      </select>
+    </div>
+
+    <div>
+      <label>14-3-3 performed?</label>
+      <select id="f1433_used">
+        <option value="no">No</option>
+        <option value="yes">Yes</option>
+      </select>
+    </div>
+    <div>
+      <label>14-3-3 result</label>
+      <select id="f1433_result">
+        <option value="posit">Positive</option>
+        <option value="negat">Negative</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>3. RT‑QuIC likelihood (sequential Bayesian update)</h2>
+  <p class="muted"><strong>Explanation:</strong> RT‑QuIC results are applied after the preliminary tests using a binomial likelihood model. You enter the number of wells (n) and positive wells (k). The algorithm computes:<br>
+  L(CJD) = Binom(k | n, p<sub>CJD</sub>)<br>
+  L(non‑CJD) = Binom(k | n, p<sub>non‑CJD</sub>)<br>
+  Then updates the posterior probability using Bayes’ theorem. Parameters p(CJD) and p(non‑CJD) derive from published RT‑QuIC assay performance studies.</p>
+
+  <div class="grid">
+    <div>
+      <label>Number of replicates (n)</label>
+      <input id="rt_n" type="number" min="1" value="3">
+    </div>
+    <div>
+      <label>k positives</label>
+      <input id="rt_k" type="number" min="0" value="0">
+    </div>
+    <div>
+      <label>P(CJD) [RT‑QuIC positive probability if CJD]</label>
+      <input id="p_cjd" type="number" step="any" value="0.8449">
+    </div>
+    <div>
+      <label>P(non-CJD) [RT‑QuIC positive probability if not CJD]</label>
+      <input id="p_noncjd" type="number" step="any" value="0.0298">
+    </div>
+  </div>
+</div>
+
+<button id="run">Calculate final probability</button>
+
+<div class="card"><h2>Output</h2><pre id="output"></pre></div>
+
+<script>
+// Utility functions
+function bayesUpdate(prior,l1,l0){
+  // guard against zero denominator
+  const denom = l1*prior + l0*(1-prior);
+  if(denom === 0) return prior; // no information
+  return (l1*prior)/denom;
+}
+function logComb(n,k){k=Math.min(k,n-k);let r=0;for(let i=1;i<=k;i++)r+=Math.log(n-(k-i))-Math.log(i);return r;}
+function binom(n,k,p){
+  if(p<=0) return (k===0)?1:0;
+  if(p>=1) return (k===n)?1:0;
+  return Math.exp(logComb(n,k)+k*Math.log(p)+(n-k)*Math.log(1-p));
+}
+
+// Test parameters (sens/spec)
+const tests={
+  tau:{sens:0.913,spec:0.789},
+  mri:{sens:0.868,spec:0.820},
+  "1433":{sens:0.720,spec:0.455}
+};
+
+// Main compute
+function compute(){
+  try{
+    let post = parseFloat(document.getElementById('prior').value);
+    if(isNaN(post) || post<0 || post>1) post = 0.01;
+
+    // Gather preliminary tests (each can be present/absent and pos/neg)
+    const prelim = [];
+    if(document.getElementById('tau_used').value === 'yes')
+      prelim.push({name:'tau', res: document.getElementById('tau_result').value});
+    if(document.getElementById('mri_used').value === 'yes')
+      prelim.push({name:'mri', res: document.getElementById('mri_result_pre').value});
+    if(document.getElementById('f1433_used').value === 'yes')
+      prelim.push({name:'1433', res: document.getElementById('f1433_result').value});
+
+    // Apply each prelim test sequentially (equivalent to multiplying likelihoods)
+    for(const t of prelim){
+      const params = tests[t.name];
+      if(!params) continue;
+      const s = params.sens;
+      const sp = params.spec;
+      const l1 = (t.res === 'posit') ? s : (1 - s);
+      const l0 = (t.res === 'posit') ? (1 - sp) : sp;
+      post = bayesUpdate(post, l1, l0);
+    }
+
+    // Now RT-QuIC (binomial likelihood)
+    const n = parseInt(document.getElementById('rt_n').value, 10);
+    const k = parseInt(document.getElementById('rt_k').value, 10);
+    const pc = parseFloat(document.getElementById('p_cjd').value);
+    const pnc = parseFloat(document.getElementById('p_noncjd').value);
+
+    const validN = Number.isInteger(n) && n>0;
+    const validK = Number.isInteger(k) && k>=0 && (validN ? k<=n : true);
+
+    let l1 = 1, l0 = 1;
+    if(validN && validK){
+      l1 = binom(n,k,pc);
+      l0 = binom(n,k,pnc);
+      post = bayesUpdate(post, l1, l0);
+    } else {
+      // If RT-QuIC inputs invalid, do not update further
+      console.warn('Invalid RT-QuIC inputs, skipping RT-QuIC update');
+    }
+
+    document.getElementById('output').textContent = 'Final posterior probability: ' + post.toPrecision(6) + '\n\nDetails:\n- Prior used: ' + parseFloat(document.getElementById('prior').value) + '\n- Applied preliminary tests: ' + (prelim.length>0? prelim.map(p=>p.name+':'+p.res).join(', '): 'none') + '\n- RT-QuIC (n=' + (validN? n : 'N/A') + ', k=' + (validK? k : 'N/A') + ')';
+  } catch(err){
+    document.getElementById('output').textContent = 'Error during computation: ' + err;
+    console.error(err);
+  }
+}
+
+document.getElementById('run').addEventListener('click', compute);
+</script>
+</body>
+</html>
